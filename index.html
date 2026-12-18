@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Date &amp; Time Screensaver</title>
+  <style>
+    :root {
+      --bg-color: #05070b;
+      --glow-a: rgba(56, 189, 248, 0.12);
+      --glow-b: rgba(168, 85, 247, 0.10);
+      --text-primary: #f8fafc;
+      --text-secondary: rgba(226, 232, 240, 0.68);
+      --text-muted: rgba(148, 163, 184, 0.45);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-color);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      user-select: none;
+    }
+
+    body.idle {
+      cursor: none;
+    }
+
+    /* Subtle ambient background gradients */
+    .ambient-bg {
+      position: fixed;
+      inset: -20%;
+      background:
+        radial-gradient(circle at 25% 30%, var(--glow-a), transparent 45%),
+        radial-gradient(circle at 75% 70%, var(--glow-b), transparent 45%);
+      filter: blur(40px);
+      animation: ambientShift 28s ease-in-out infinite alternate;
+      pointer-events: none;
+    }
+
+    @keyframes ambientShift {
+      0% {
+        transform: translate3d(-2%, -2%, 0) scale(1);
+      }
+      100% {
+        transform: translate3d(2%, 2%, 0) scale(1.06);
+      }
+    }
+
+    .stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: grid;
+      place-items: center;
+      padding: 2rem;
+    }
+
+    /* Gentle drift prevents OLED/LCD burn-in */
+    .clock-card {
+      text-align: center;
+      will-change: transform;
+      transition: transform 6s ease-in-out;
+    }
+
+    .time-row {
+      display: inline-flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 0.35em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+
+    .time-main {
+      font-size: clamp(3.75rem, 14vw, 11.5rem);
+      font-weight: 200;
+      letter-spacing: -0.04em;
+      color: var(--text-primary);
+      text-shadow: 0 0 40px rgba(248, 250, 252, 0.08);
+    }
+
+    .time-seconds {
+      font-size: clamp(1.5rem, 4.2vw, 3.4rem);
+      font-weight: 300;
+      color: var(--text-secondary);
+      min-width: 2ch;
+      text-align: left;
+    }
+
+    .time-period {
+      font-size: clamp(1rem, 2.5vw, 2rem);
+      font-weight: 400;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .date-text {
+      margin-top: clamp(0.75rem, 2vw, 1.5rem);
+      font-size: clamp(1.05rem, 2.6vw, 2rem);
+      font-weight: 300;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+    }
+
+    .controls {
+      position: fixed;
+      bottom: 1.5rem;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 0.75rem;
+      opacity: 0.85;
+      transition: opacity 0.4s ease;
+    }
+
+    body.idle .controls {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .control-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text-secondary);
+      padding: 0.45rem 0.9rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .control-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      color: var(--text-primary);
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <main class="stage">
+    <section class="clock-card" id="clockCard" aria-live="polite">
+      <div class="time-row">
+        <span class="time-main" id="timeMain">00:00</span>
+        <span class="time-seconds" id="timeSeconds">00</span>
+        <span class="time-period" id="timePeriod"></span>
+      </div>
+      <p class="date-text" id="dateText"></p>
+    </section>
+  </main>
+
+  <div class="controls">
+    <button class="control-btn" id="formatBtn" type="button">24-Hour</button>
+    <button class="control-btn" id="fullscreenBtn" type="button">Fullscreen</button>
+  </div>
+
+  <script>
+    (function () {
+      const timeMainEl = document.getElementById("timeMain");
+      const timeSecondsEl = document.getElementById("timeSeconds");
+      const timePeriodEl = document.getElementById("timePeriod");
+      const dateTextEl = document.getElementById("dateText");
+      const clockCardEl = document.getElementById("clockCard");
+      const formatBtn = document.getElementById("formatBtn");
+      const fullscreenBtn = document.getElementById("fullscreenBtn");
+
+      let use24Hour = false;
+      let idleTimer = null;
+
+      function pad(value) {
+        return String(value).padStart(2, "0");
+      }
+
+      function updateClock() {
+        const now = new Date();
+        let hours = now.getHours();
+        const minutes = pad(now.getMinutes());
+        const seconds = pad(now.getSeconds());
+
+        if (use24Hour) {
+          timeMainEl.textContent = `${pad(hours)}:${minutes}`;
+          timePeriodEl.textContent = "";
+        } else {
+          const period = hours >= 12 ? "PM" : "AM";
+          hours = hours % 12 || 12;
+          timeMainEl.textContent = `${pad(hours)}:${minutes}`;
+          timePeriodEl.textContent = period;
+        }
+
+        timeSecondsEl.textContent = seconds;
+
+        dateTextEl.textContent = now.toLocaleDateString(undefined, {
+          weekday: "long",
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+        });
+      }
+
+      // Gently shift position every 12 seconds to reduce screen burn-in
+      function driftClock() {
+        const maxOffsetX = Math.min(window.innerWidth * 0.06, 48);
+        const maxOffsetY = Math.min(window.innerHeight * 0.08, 48);
+        const offsetX = (Math.random() * 2 - 1) * maxOffsetX;
+        const offsetY = (Math.random() * 2 - 1) * maxOffsetY;
+        clockCardEl.style.transform = `translate3d(${offsetX.toFixed(1)}px, ${offsetY.toFixed(1)}px, 0)`;
+      }
+
+      function resetIdleState() {
+        document.body.classList.remove("idle");
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          document.body.classList.add("idle");
+        }, 3000);
+      }
+
+      formatBtn.addEventListener("click", () => {
+        use24Hour = !use24Hour;
+        formatBtn.textContent = use24Hour ? "12-Hour" : "24-Hour";
+        updateClock();
+      });
+
+      fullscreenBtn.addEventListener("click", () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.();
+        } else {
+          document.exitFullscreen?.();
+        }
+      });
+
+      document.addEventListener("fullscreenchange", () => {
+        fullscreenBtn.textContent = document.fullscreenElement ? "Exit Fullscreen" : "Fullscreen";
+      });
+
+      ["mousemove", "mousedown", "keydown", "touchstart"].forEach((evt) => {
+        window.addEventListener(evt, resetIdleState, { passive: true });
+      });
+
+      updateClock();
+      setInterval(updateClock, 250);
+      setInterval(driftClock, 12000);
+      resetIdleState();
+    })();
+  </script>
+</body>
+</html>
